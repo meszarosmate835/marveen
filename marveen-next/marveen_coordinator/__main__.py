@@ -1,8 +1,11 @@
 import argparse
 import json
 from pathlib import Path
+from secrets import token_urlsafe
 
+from .adapters import read_secret
 from .billingo import registry_entries
+from .config import Principal, Settings
 from .openapi import propose
 
 
@@ -17,7 +20,17 @@ def main():
     billingo = commands.add_parser("propose-billingo", help="print disabled Billingo read registry entries")
     billingo.add_argument("--tenant", required=True)
     billingo.add_argument("--secret-file", type=Path, required=True)
+    standalone = commands.add_parser("init-billingo", help="initialize a standalone read-only Billingo MCP instance")
+    standalone.add_argument("directory", type=Path)
+    standalone.add_argument("--tenant", required=True)
+    standalone.add_argument("--secret-file", type=Path, required=True)
     args = parser.parse_args()
+    if args.command == "init-billingo":
+        try:
+            print(init_billingo(args.directory, args.tenant, args.secret_file))
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        return
     if args.command == "propose-billingo":
         try:
             if not args.secret_file.is_absolute():
@@ -41,6 +54,28 @@ def main():
     except (ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
     print(json.dumps([tool.model_dump() for tool in results], indent=2))
+
+
+def init_billingo(directory: Path, tenant: str, secret_file: Path) -> Path:
+    if not secret_file.is_absolute():
+        raise ValueError("the credential file path must be absolute")
+    read_secret(secret_file)
+    integration, proposals = registry_entries(tenant, secret_file)
+    tools = tuple(tool.model_copy(update={"enabled": True}) for tool in proposals)
+    root = directory.resolve()
+    token_file = root / "client.token"
+    registry_file = root / "registry.json"
+    settings = Settings(
+        principals=(Principal(id="billingo_client", role="agent", tenant=tenant, token_file=token_file,
+                              tools=tuple(tool.name for tool in tools)),),
+        tools=tools, rest=(integration,), audit_db=root / "audit.sqlite",
+    )
+    root.mkdir(mode=0o700)
+    token_file.write_text(token_urlsafe(32) + "\n", encoding="utf-8")
+    token_file.chmod(0o600)
+    registry_file.write_text(settings.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    registry_file.chmod(0o600)
+    return registry_file
 
 
 if __name__ == "__main__":

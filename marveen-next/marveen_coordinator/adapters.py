@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import ipaddress
 import json
 import re
@@ -13,6 +14,8 @@ from mcp.client.stdio import stdio_client
 from .config import PLACEHOLDER, RestIntegration, StdioIntegration, ToolConfig
 
 MAX_OUTPUT_BYTES = 256 * 1024
+MAX_PDF_BYTES = 1024 * 1024
+MAX_PDF_RESULT_BYTES = 4 * ((MAX_PDF_BYTES + 2) // 3) + 1024
 PATH_VALUE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
@@ -54,7 +57,9 @@ async def rest_call(integration: RestIntegration, tool: ToolConfig, args: dict[s
     host = integration.host
     ip = await resolve_public_address(host)
     authority = f"[{ip}]" if ":" in ip else ip
-    headers = {"Host": host, "Accept": "application/json", "Accept-Encoding": "identity"}
+    pdf = tool.response_format == "pdf"
+    accept = "application/pdf, application/json" if pdf else "application/json"
+    headers = {"Host": host, "Accept": accept, "Accept-Encoding": "identity"}
     if integration.upstream_token_file:
         secret = read_secret(integration.upstream_token_file)
         if integration.authentication == "bearer":
@@ -76,14 +81,31 @@ async def rest_call(integration: RestIntegration, tool: ToolConfig, args: dict[s
             extensions={"sni_hostname": host}, timeout=tool.timeout,
         ) as response:
             response.raise_for_status()
+            if pdf and response.status_code == 202:
+                return {"status": "pending"}
+            if pdf and (
+                response.status_code != 200
+                or response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/pdf"
+            ):
+                raise AdapterError("upstream returned an invalid PDF response")
             if response.headers.get("content-encoding", "identity").lower() != "identity":
                 raise AdapterError("unsupported content encoding")
+            limit = MAX_PDF_BYTES if pdf else MAX_OUTPUT_BYTES
             body = bytearray()
             async for chunk in response.aiter_raw(chunk_size=8192):
-                if len(body) + len(chunk) > MAX_OUTPUT_BYTES:
+                if len(body) + len(chunk) > limit:
                     raise AdapterError("upstream response too large")
                 body.extend(chunk)
-    return json.loads(body)
+    if pdf:
+        if not body.startswith(b"%PDF-"):
+            raise AdapterError("upstream returned an invalid PDF document")
+        return {"status": "ready", "mime_type": "application/pdf", "base64": base64.b64encode(body).decode("ascii")}
+    payload = json.loads(body)
+    if tool.response_format == "json_array":
+        if not isinstance(payload, list):
+            raise AdapterError("upstream response must be a JSON array")
+        return {"items": payload}
+    return payload
 
 
 async def stdio_call(integration: StdioIntegration, tool: ToolConfig, args: dict[str, Any]) -> dict:

@@ -51,6 +51,7 @@ class ToolConfig(ConfigModel):
     timeout: Annotated[float, Field(gt=0, le=30)] = 5
     path: str | None = None
     query: tuple[str, ...] = ()
+    response_format: Literal["json", "json_array", "pdf"] = "json"
     upstream_tool: str | None = None
     enabled: bool = False
 
@@ -76,8 +77,8 @@ class ToolConfig(ConfigModel):
                 raise ValueError("REST path fields must be required input")
             if set(template_fields) & set(self.query) or set(template_fields) | set(self.query) != set(properties):
                 raise ValueError("REST schema fields must map to path or query")
-        elif self.path is not None or self.query:
-            raise ValueError("only REST tools may set path and query")
+        elif self.path is not None or self.query or self.response_format != "json":
+            raise ValueError("only REST tools may set path, query and response format")
         if bool(self.upstream_tool) != (self.kind in {"stdio", "remote"}):
             raise ValueError("MCP proxy tools require an exact upstream tool name")
         return self

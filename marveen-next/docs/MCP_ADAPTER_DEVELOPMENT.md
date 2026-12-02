@@ -13,14 +13,7 @@ The importer accepts selected GET operations with inline scalar path/query param
 
 ## Billingo v3 staging
 
-Generate five disabled JSON read tools for a company with its own API key:
-
-```sh
-python -m marveen_coordinator propose-billingo --tenant company_a \
-  --secret-file /config/company-a-billingo.token
-```
-
-The proposal covers document, partner and product listing and document and partner lookup. Merge the returned `rest` and `tools` arrays into the operator registry, review the data access and enable the required aliases for the company. Use a Billingo test account and a tenant-scoped read credential for validation. Invoice PDF retrieval and dedicated payment/NAV status endpoints remain open.
+See the [Billingo MCP guide](BILLINGO_MCP.md) for the standalone instance, company-scoped registry proposals and the twelve reviewed read operations.
 
 The inspected Billingo MCP candidate at `5f3a56d382173824233614792ad32b19c56f18c1` is MIT-licensed. It exposes financial write operations and its PDF helper accepts a local output path. The current coordinator uses its own constrained HTTP GET adapter and relies on the official v3 API contract. The NAV candidate at `11ab34ca44c999a8e564064a0d317883c03c79db` declares MIT in package metadata and lacks a standalone license file at this revision. It bundles submission operations with read operations. Adoption is pending license confirmation, protocol interoperability tests and process isolation.
 

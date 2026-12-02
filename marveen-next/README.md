@@ -23,3 +23,5 @@ curl -fsS http://127.0.0.1:8765/healthz
 ```
 
 The MCP URL is `http://127.0.0.1:8765/mcp`. Read the agent token from `.runtime/config/developer.token` into the client's secret store. Use the operator token for `/admin/catalog` and `/admin/audit`. See [deployment](docs/DEPLOYMENT.md) and [provider setup](docs/PROVIDER_ROUTING.md).
+
+Run Billingo separately or register its tools with the coordinator using the [Billingo MCP guide](docs/BILLINGO_MCP.md).

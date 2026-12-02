@@ -10,7 +10,7 @@ import re
 import time
 from uuid import uuid4
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -21,11 +21,12 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from .adapters import MAX_OUTPUT_BYTES, read_secret, rest_call, stdio_call
+from .adapters import MAX_OUTPUT_BYTES, MAX_PDF_RESULT_BYTES, read_secret, rest_call, stdio_call
 from .audit import AuditLog
 from .config import Principal, Settings, ToolConfig
 from .remote import remote_call
 
+DATE_FORMATS = FormatChecker(formats=["date"])
 PAGE_SIZE = 50
 MAX_BODY_BYTES = 1024 * 1024
 MANAGEMENT_ROLES = {"administrator", "integration_manager", "auditor", "reader"}
@@ -106,7 +107,7 @@ class Coordinator:
             if not self.accept_call(principal):
                 status = "limited"
                 return call_error("Call limit reached")
-            if not Draft202012Validator(tool.input_schema).is_valid(args):
+            if not Draft202012Validator(tool.input_schema, format_checker=DATE_FORMATS).is_valid(args):
                 status = "invalid_input"
                 return call_error("Arguments do not match tool schema")
             self.audit.record(correlation_id, principal, audit_name, integration, "started", 0)
@@ -121,7 +122,8 @@ class Coordinator:
                 else:
                     output = await stdio_call(self.stdio[tool.tenant, tool.integration], tool, args)
             encoded = json.dumps(output, allow_nan=False, ensure_ascii=False)
-            if len(encoded.encode()) > MAX_OUTPUT_BYTES:
+            limit = MAX_PDF_RESULT_BYTES if tool.response_format == "pdf" else MAX_OUTPUT_BYTES
+            if len(encoded.encode()) > limit:
                 status = "too_large"
                 return call_error("Upstream result is too large")
             if not Draft202012Validator(tool.output_schema).is_valid(output):
