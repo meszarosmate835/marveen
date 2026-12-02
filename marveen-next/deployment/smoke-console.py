@@ -31,8 +31,9 @@ def main():
         search.fill("missing tool")
         expect(page.get_by_text("No tools match this filter.")).to_be_visible()
         search.fill("status")
-        expect(page.get_by_text("core__status", exact=True)).to_be_visible()
-        page.locator("summary").filter(has_text="core__status").click()
+        catalog = page.get_by_role("region", name="Tool catalog")
+        expect(catalog.get_by_text("core__status", exact=True)).to_be_visible()
+        catalog.locator("summary").filter(has_text="core__status").click()
         expect(page.get_by_role("heading", name="Input schema")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth === window.innerWidth")
         assert page.evaluate("localStorage.length + sessionStorage.length") == 0
