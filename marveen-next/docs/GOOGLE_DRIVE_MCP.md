@@ -36,3 +36,18 @@ The PDF limit is 5 MiB per file. The export validates parent folders and PDF che
 - [Google desktop OAuth flow](https://developers.google.com/identity/protocols/oauth2/native-app)
 - [Google Drive ownership and shared drives](https://developers.google.com/workspace/drive/api/guides/about-shareddrives)
 - [Google Drive media uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
+
+### Run the authorization from a headless Hermes VM
+
+Copy the downloaded Google **Desktop app** client JSON to a private file on the VM. From the computer with your browser, open a terminal and start authorization with a forwarded callback port:
+
+```sh
+ssh -t -o ExitOnForwardFailure=yes -L 18767:127.0.0.1:18767 mate@192.168.78.249 \
+  'cd ~/.local/share/marveen-next-staging && python3 deployment/authorize-drive.py --headless --callback-port 18767 ~/desktop-client.json ~/marveen-drive-oauth.json'
+```
+
+Open the printed link on the computer that started SSH. Keep the terminal open until authorization completes. The loopback OAuth callback traverses SSH and the generated JSON remains on the VM. Copy it to your computer over SCP and upload it in the tunneled Coordinator dashboard:
+
+```sh
+scp mate@192.168.78.249:marveen-drive-oauth.json .
+```
