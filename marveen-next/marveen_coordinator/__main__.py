@@ -2,6 +2,7 @@ import argparse
 import json
 from pathlib import Path
 
+from .billingo import registry_entries
 from .openapi import propose
 
 
@@ -13,7 +14,22 @@ def main():
     importer.add_argument("--tenant", required=True)
     importer.add_argument("--integration", required=True)
     importer.add_argument("--select", nargs=2, metavar=("PATH", "TOOL"), action="append", required=True)
+    billingo = commands.add_parser("propose-billingo", help="print disabled Billingo read registry entries")
+    billingo.add_argument("--tenant", required=True)
+    billingo.add_argument("--secret-file", type=Path, required=True)
     args = parser.parse_args()
+    if args.command == "propose-billingo":
+        try:
+            if not args.secret_file.is_absolute():
+                raise ValueError("the credential mount path must be absolute")
+            integration, tools = registry_entries(args.tenant, args.secret_file)
+        except ValueError as error:
+            parser.error(str(error))
+        print(json.dumps({
+            "rest": [integration.model_dump(mode="json")],
+            "tools": [tool.model_dump(mode="json") for tool in tools],
+        }, indent=2))
+        return
     if args.spec.stat().st_size > 4 * 1024 * 1024:
         parser.error("OpenAPI specification exceeds 4 MiB")
     try:
