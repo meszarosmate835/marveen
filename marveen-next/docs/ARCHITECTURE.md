@@ -12,3 +12,5 @@ Hermes owns the model authentication lifecycle, profiles, native agent runtime, 
 The service authenticates each HTTP MCP request, derives the tenant from the bearer token and authorizes tool discovery and invocation against the same registry. REST and stdio adapters use separate integration identities and credential files. The audit log records metadata and leaves tool inputs and outputs out of storage.
 
 See the [gateway decision](adr/0001-mcp-foundation.md).
+
+The development-board command queues a six-card dependency graph through the native Hermes Kanban CLI. Its final pull request handoff remains unassigned for an operator. See [development workflows](DEVELOPMENT_WORKFLOW.md).

@@ -8,7 +8,6 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import ValidationError
 from pytest import fixture, mark, raises
-from starlette.testclient import TestClient
 import uvicorn
 
 from marveen_coordinator import adapters
@@ -64,19 +63,23 @@ def headers(token):
 
 
 def test_http_roles_and_limits(registry):
-    with TestClient(create_app(Settings.model_validate(registry))) as client:
-        assert client.get("/healthz").json() == {"status": "ok"}
-        assert client.post("/mcp").status_code == 401
-        assert client.post("/mcp", headers=headers("z" * 43)).status_code == 401
-        assert client.post("/mcp", headers=headers(AGENT_TOKEN), content=b"x" * (1024**2 + 1)).status_code == 413
-        assert client.get("/admin/catalog", headers=headers(AGENT_TOKEN)).status_code == 403
-        assert client.get("/admin/audit", headers=headers(AGENT_TOKEN)).status_code == 403
-        response = client.get("/admin/catalog", headers=headers(AUDITOR_TOKEN))
-        assert response.status_code == 200
-        assert {tool["name"] for tool in response.json()["tools"]} == {
-            "core__status", "example__read", "example__disabled", "local__echo",
-        }
-        assert "test-upstream-secret" not in response.text
+    async def exercise():
+        app = create_app(Settings.model_validate(registry))
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+            assert (await client.get("/healthz")).json() == {"status": "ok"}
+            assert (await client.post("/mcp")).status_code == 401
+            assert (await client.post("/mcp", headers=headers("z" * 43))).status_code == 401
+            assert (await client.post("/mcp", headers=headers(AGENT_TOKEN), content=b"x" * (1024**2 + 1))).status_code == 413
+            assert (await client.get("/admin/catalog", headers=headers(AGENT_TOKEN))).status_code == 403
+            assert (await client.get("/admin/audit", headers=headers(AGENT_TOKEN))).status_code == 403
+            response = await client.get("/admin/catalog", headers=headers(AUDITOR_TOKEN))
+            assert response.status_code == 200
+            assert {tool["name"] for tool in response.json()["tools"]} == {
+                "core__status", "example__read", "example__disabled", "local__echo",
+            }
+            assert "test-upstream-secret" not in response.text
+
+    asyncio.run(exercise())
 
 
 def test_protocol_over_tcp_and_stdio(registry, monkeypatch):
