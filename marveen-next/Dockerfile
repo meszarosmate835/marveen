@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY marveen_coordinator ./marveen_coordinator
+RUN chmod -R a+rX /app/marveen_coordinator
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "marveen_coordinator.server:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
