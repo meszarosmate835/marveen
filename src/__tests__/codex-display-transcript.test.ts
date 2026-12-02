@@ -32,9 +32,9 @@ describe('Codex transcript display', () => {
     expect(result?.tail).not.toContain('other message')
   })
   it('does not follow a symlinked rollout', () => {
-    const path = rollout('own', workspace, 'own', 100)
+    const path = join(home, 'outside.jsonl')
+    writeFileSync(path, JSON.stringify({ type: 'session_meta', payload: { cwd: workspace } }) + '\n' + message('user', 'outside data') + '\n')
     symlinkSync(path, join(home, 'sessions', 'linked.jsonl'))
-    rmSync(path)
     expect(readOwnedCodexRollout(home, workspace, 1000)).toBeNull()
   })
   it('does not fall back when the home is absent', () => {

@@ -22,6 +22,18 @@ const SUB_AGENT = 'transcriptloc-sub'
 
 const seen: { name: string; opts: Record<string, unknown> }[] = []
 const configDirCalls: string[] = []
+const engineFixture: { engine: 'claude' | 'codex'; codexConfigDir: string | null; invalid: boolean } = { engine: 'claude', codexConfigDir: null, invalid: false }
+
+vi.mock('../web/agent-config.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../web/agent-config.js')>()
+  return {
+    ...actual,
+    readAgentEngineConfigForLaunch: () => {
+      if (engineFixture.invalid) throw new Error('invalid fixture config')
+      return { engine: engineFixture.engine, codexConfigDir: engineFixture.codexConfigDir, codexIdentity: 'seat', codexSandbox: engineFixture.engine === 'codex' ? 'relay' : 'full-access' }
+    },
+  }
+})
 
 vi.mock('../web/agent-transcript.js', () => ({
   isTranscriptAllowed: () => true,
@@ -67,7 +79,7 @@ function fakeCtx(path: string): { ctx: RouteContext; out: { status: number } } {
 
 const WEB_DIR = join(PROJECT_ROOT, 'web')
 
-beforeEach(() => { seen.length = 0; configDirCalls.length = 0 })
+beforeEach(() => { seen.length = 0; configDirCalls.length = 0; engineFixture.engine = 'claude'; engineFixture.codexConfigDir = null; engineFixture.invalid = false })
 
 describe('transcript route: reads where the session writes', () => {
   it('main agent: PROJECT_ROOT as working dir, configDirFor() as config root', async () => {
@@ -84,14 +96,29 @@ describe('transcript route: reads where the session writes', () => {
     const { ctx, out } = fakeCtx(`/api/agents/${SUB_AGENT}/transcript`)
     expect(await tryHandleAgents(ctx, WEB_DIR)).toBe(true)
     expect(out.status).toBe(200)
-    // Two calls, not one: the route asks configDirFor() for the config root,
-    // and resolveTranscriptLocation() (asked for the working dir) now answers a
-    // sub-agent's config root through configDirFor() too. Both must be about
-    // this agent; the binding itself is pinned by opts.configDir below.
-    expect(configDirCalls.length).toBeGreaterThan(0)
-    expect(configDirCalls.every((n) => n === SUB_AGENT)).toBe(true)
+    expect(configDirCalls).toEqual([SUB_AGENT])
     expect(seen).toHaveLength(1)
     expect(seen[0].opts.workingDir).toBe(join(PROJECT_ROOT, 'agents', SUB_AGENT))
     expect(seen[0].opts.configDir).toBe(`${ISOLATED_ROOT}/${SUB_AGENT}`)
+  })
+  it('Codex uses only its explicit home, never a Claude config root', async () => {
+    engineFixture.engine = 'codex'
+    engineFixture.codexConfigDir = '/isolated/codex-seat'
+    const { ctx, out } = fakeCtx(`/api/agents/${SUB_AGENT}/transcript`)
+    expect(await tryHandleAgents(ctx, WEB_DIR)).toBe(true)
+    expect(out.status).toBe(200)
+    expect(configDirCalls).toEqual([])
+    expect(seen).toHaveLength(1)
+    expect(seen[0].opts.codexHome).toBe('/isolated/codex-seat')
+    expect(seen[0].opts.configDir).toBeUndefined()
+    expect(seen[0].opts.workingDir).toBe(join(PROJECT_ROOT, 'agents', SUB_AGENT))
+  })
+  it('does not open a transcript if the engine configuration is invalid', async () => {
+    engineFixture.invalid = true
+    const { ctx, out } = fakeCtx(`/api/agents/${SUB_AGENT}/transcript`)
+    expect(await tryHandleAgents(ctx, WEB_DIR)).toBe(true)
+    expect(out.status).toBe(409)
+    expect(seen).toEqual([])
+    expect(configDirCalls).toEqual([])
   })
 })
