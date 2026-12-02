@@ -11,3 +11,28 @@ In staging, choose `marketing` to grant the tools to `marveen-marketing`. The fi
 
 - [Google service account authentication](https://developers.google.com/identity/protocols/oauth2/service-account)
 - [Google Drive file listing](https://developers.google.com/workspace/drive/api/reference/rest/v3/files/list)
+
+## Export Billingo invoice PDFs to dev-billingo
+
+The export reads all Billingo invoice pages and uploads the PDFs into a `dev-billingo` child of the configured Drive folder. The operator invokes the batch from the coordinator container. API secrets come from the encrypted tenant vault, and PDF content flows through the coordinator without going to an AI model.
+
+A service account can upload to a shared drive when it can add files there. A folder in My Drive requires a Google user OAuth authorization. For My Drive:
+
+1. In Google Auth Platform, create a **Desktop app** OAuth client and download its JSON definition. If the consent screen is in testing mode, add your account to the test users.
+2. On the local computer with your browser, run `python3 deployment/authorize-drive.py ~/Downloads/desktop-client.json ~/Downloads/marveen-drive-oauth.json`. Sign in as a Google user who can add files to the configured Drive folder and grant consent.
+3. In the tunneled Coordinator dashboard, keep the target folder ID, choose the intended Hermes identity and upload `marveen-drive-oauth.json` in the Google Drive section. This replaces the tenant's Drive credential with the encrypted user grant.
+
+On the coordinator server, verify access and count the invoice list before applying:
+
+```sh
+docker-compose -p marveen-next-staging exec -T mcp-coordinator \
+  python -m marveen_coordinator.billingo_drive_export --tenant staging
+docker-compose -p marveen-next-staging exec -T mcp-coordinator \
+  python -m marveen_coordinator.billingo_drive_export --tenant staging --apply
+```
+
+The PDF limit is 5 MiB per file. The export validates parent folders and PDF checksums. Its SQLite journal preserves Google file IDs before attempting writes. A retry can verify completed PDFs without creating duplicate exports. Keep the staging data directory and journal between attempts.
+
+- [Google desktop OAuth flow](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Google Drive ownership and shared drives](https://developers.google.com/workspace/drive/api/guides/about-shareddrives)
+- [Google Drive media uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)

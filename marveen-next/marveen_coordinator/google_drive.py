@@ -15,6 +15,8 @@ from .config import ToolConfig
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 DRIVE_URL = "https://www.googleapis.com/drive/v3/files"
 SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+WRITE_SCOPE = "https://www.googleapis.com/auth/drive"
+CLIENT_ID = re.compile(r"[A-Za-z0-9._-]{1,250}\.apps\.googleusercontent\.com")
 FILE_ID = r"^[A-Za-z0-9_-]{1,128}$"
 FIELDS = "id,name,mimeType,parents,trashed,modifiedTime,size,webViewLink"
 DOCS_TYPE = "application/vnd.google-apps.document"
@@ -26,6 +28,8 @@ def prepare_connection(credentials: str, folder: str) -> str:
         raise ValueError("Enter the Google Drive folder ID.")
     try:
         account = json.loads(credentials)
+        if account["type"] == "authorized_user":
+            return json.dumps({"folder": folder, **authorized_user_fields(account)}, separators=(",", ":"))
         if account["type"] != "service_account":
             raise ValueError
         email = account["client_email"]
@@ -36,7 +40,7 @@ def prepare_connection(credentials: str, folder: str) -> str:
         if not isinstance(private_key, RSAPrivateKey) or private_key.key_size < 2048:
             raise ValueError
     except (AttributeError, KeyError, TypeError, UnicodeError, ValueError):
-        raise ValueError("Enter a valid Google service account JSON key.") from None
+        raise ValueError("Enter a valid Google service account or Marveen OAuth JSON file.") from None
     return json.dumps({"folder": folder, "email": email, "key": key}, separators=(",", ":"))
 
 
@@ -66,16 +70,38 @@ def google_drive_tools(tenant: str) -> dict[str, ToolConfig]:
     return tools
 
 
-async def access_token(client: httpx.AsyncClient, connection: dict) -> str:
-    now = int(time.time())
-    assertion = jwt.encode({
-        "iss": connection["email"], "scope": SCOPE, "aud": TOKEN_URL, "iat": now, "exp": now + 300,
-    }, connection["key"], algorithm="RS256")
-    response = await client.post(TOKEN_URL, data={
-        "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion,
-    })
+def authorized_user_fields(account: dict) -> dict:
+    client_id = account["client_id"]
+    client_secret = account["client_secret"]
+    refresh_token = account["refresh_token"]
+    if not CLIENT_ID.fullmatch(client_id):
+        raise ValueError("Invalid Google OAuth client ID")
+    for value in (client_secret, refresh_token):
+        if not isinstance(value, str) or not re.fullmatch(r"[!-~]{1,2048}", value):
+            raise ValueError("Invalid Google OAuth credential")
+    return {"mode": "authorized_user", "client_id": client_id,
+            "client_secret": client_secret, "refresh_token": refresh_token}
+
+
+async def access_token(client: httpx.AsyncClient, connection: dict, *, write: bool = False) -> str:
+    if connection.get("mode") == "authorized_user":
+        form = {"grant_type": "refresh_token", **{
+            name: connection[name] for name in ("client_id", "client_secret", "refresh_token")
+        }}
+    else:
+        now = int(time.time())
+        assertion = jwt.encode({
+            "iss": connection["email"], "scope": WRITE_SCOPE if write else SCOPE,
+            "aud": TOKEN_URL, "iat": now, "exp": now + 300,
+        }, connection["key"], algorithm="RS256")
+        form = {"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion}
+    response = await client.post(TOKEN_URL, data=form)
     response.raise_for_status()
-    token = response.json().get("access_token")
+    payload = response.json()
+    scope = payload.get("scope")
+    if write and scope and WRITE_SCOPE not in scope.split():
+        raise AdapterError("The Google OAuth authorization does not include Drive write access.")
+    token = payload.get("access_token")
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]{1,4096}=*", token):
         raise AdapterError("Google did not return an access token")
     return token

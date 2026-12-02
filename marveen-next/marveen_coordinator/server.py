@@ -371,7 +371,7 @@ def create_app(
                     credentials = payload.get("credentials")
                     folder = payload.get("folder")
                     if not isinstance(credentials, str) or not isinstance(folder, str):
-                        raise ValueError("Enter the service account JSON key and folder ID.")
+                        raise ValueError("Enter the Google credential JSON and folder ID.")
                     secret = prepare_connection(credentials, folder.strip())
                 vault.save(tenant, payload["principal"], secret)
             except json.JSONDecodeError:

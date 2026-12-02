@@ -47,7 +47,7 @@ async def resolve_public_address(host: str) -> str:
 
 
 async def rest_call(
-    integration: RestIntegration, tool: ToolConfig, args: dict[str, Any], *, secret: str | None = None,
+    integration: RestIntegration, tool: ToolConfig, args: dict[str, Any], *, secret: str | None = None, pdf_limit: int = MAX_PDF_BYTES,
 ) -> dict:
     def field(match: re.Match) -> str:
         value = args[match[1]]
@@ -93,7 +93,7 @@ async def rest_call(
                 raise AdapterError("upstream returned an invalid PDF response")
             if response.headers.get("content-encoding", "identity").lower() != "identity":
                 raise AdapterError("unsupported content encoding")
-            limit = MAX_PDF_BYTES if pdf else MAX_OUTPUT_BYTES
+            limit = pdf_limit if pdf else MAX_OUTPUT_BYTES
             body = bytearray()
             async for chunk in response.aiter_raw(chunk_size=8192):
                 if len(body) + len(chunk) > limit:

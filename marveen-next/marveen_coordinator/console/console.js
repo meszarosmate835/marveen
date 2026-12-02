@@ -234,7 +234,7 @@ element("drive-form").addEventListener("submit", async (event) => {
   const file = key.files[0];
   key.value = "";
   if (!file || file.size > 12288) {
-    element("drive-message").textContent = "Select a service account JSON key up to 12 KB.";
+    element("drive-message").textContent = "Select a service account or Marveen OAuth JSON file up to 12 KB.";
     return;
   }
   let credentials;
