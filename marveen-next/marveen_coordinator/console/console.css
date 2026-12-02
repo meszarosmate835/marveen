@@ -83,3 +83,15 @@ td:last-child { font: .78rem ui-monospace, monospace; }
   .stat { padding: .65rem; }
   .stat span { font-size: .8rem; }
 }
+
+.integration-form { padding: .2rem 1.15rem 1rem; max-width: 34rem; }
+.integration-form select {
+  font: inherit;
+  color: var(--ink);
+  padding: .55rem .7rem;
+  background: var(--white);
+  border: 1px solid #aebad0;
+  border-radius: .45rem;
+}
+.integration-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+#billingo-message:empty { display: none; }

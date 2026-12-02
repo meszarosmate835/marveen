@@ -70,6 +70,7 @@ async function load(token) {
   element("tools").textContent = tools.filter((tool) => tool.enabled).length;
   renderCatalog();
   renderAudit(events);
+  await loadBillingo(token);
   element("workspace").hidden = false;
   element("session").hidden = false;
   element("signin").hidden = true;
@@ -84,6 +85,9 @@ function disconnect() {
   element("tenant").textContent = "";
   element("catalog").replaceChildren();
   element("events").replaceChildren();
+  element("billingo").hidden = true;
+  element("billingo-key").value = "";
+  element("billingo-message").textContent = "";
   element("workspace").hidden = true;
   element("session").hidden = true;
   element("signin").hidden = false;
@@ -165,6 +169,57 @@ async function initialize() {
     status("Sign-in settings are unavailable.");
   }
 }
+
+async function loadBillingo(token) {
+  const response = await request("/admin/integrations/billingo", token);
+  element("billingo").hidden = !response.ok;
+  if (!response.ok) return;
+  const config = await response.json();
+  element("billingo-state").textContent = config.configured
+    ? `Configured for ${config.principal}`
+    : "No Billingo connection configured.";
+  const select = element("billingo-principal");
+  select.replaceChildren();
+  for (const agent of config.agents) select.add(new Option(agent, agent));
+  if (config.principal) select.value = config.principal;
+  element("billingo-form").hidden = !config.can_edit;
+  element("billingo-protected").hidden = config.can_edit;
+  element("billingo-save").disabled = config.agents.length === 0;
+  element("billingo-remove").hidden = !config.configured;
+}
+
+async function changeBillingo(method, payload) {
+  const message = element("billingo-message");
+  const button = element(method === "POST" ? "billingo-save" : "billingo-remove");
+  button.disabled = true;
+  message.textContent = "";
+  try {
+    const headers = credential ? { Authorization: `Bearer ${credential}` } : {};
+    if (payload) headers["Content-Type"] = "application/json";
+    const response = await fetch("/admin/integrations/billingo", {
+      method, headers, body: payload ? JSON.stringify(payload) : undefined, redirect: "error",
+    });
+    if (!response.ok) throw new Error((await response.json()).error);
+    await load(credential);
+    message.textContent = method === "POST"
+      ? "Connection saved. The tools are available on the agent’s MCP catalog."
+      : "Connection removed.";
+  } catch (error) {
+    message.textContent = error instanceof TypeError ? "The coordinator is unavailable." : error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+element("billingo-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const apiKey = element("billingo-key");
+  const payload = { principal: element("billingo-principal").value, api_key: apiKey.value };
+  apiKey.value = "";
+  void changeBillingo("POST", payload);
+});
+
+element("billingo-remove").addEventListener("click", () => void changeBillingo("DELETE"));
 
 element("password-login").addEventListener("submit", submitPassword);
 element("disconnect").addEventListener("click", () => void endSession());

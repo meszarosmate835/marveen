@@ -42,6 +42,7 @@ def main():
         except (KeyError, OSError, ValueError) as error:
             parser.error(str(error))
         print("Password saved for admin.")
+        return
     if args.command == "init-billingo":
         try:
             print(init_billingo(args.directory, args.tenant, args.secret_file))

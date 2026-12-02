@@ -91,7 +91,7 @@ PDF_RESULT = {
 }
 
 
-def registry_entries(tenant: str, secret_file: Path) -> tuple[RestIntegration, list[ToolConfig]]:
+def registry_entries(tenant: str, secret_file: Path | None) -> tuple[RestIntegration, list[ToolConfig]]:
     integration = RestIntegration(
         id="billingo", tenant=tenant, host="api.billingo.hu",
         upstream_token_file=secret_file, authentication="x-api-key",

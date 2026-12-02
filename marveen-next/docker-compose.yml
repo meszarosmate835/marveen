@@ -7,6 +7,7 @@ services:
     environment:
       MARVEEN_COORDINATOR_CONFIG: /config/registry.json
       MARVEEN_ADMIN_TENANT: ${MARVEEN_ADMIN_TENANT:-}
+      MARVEEN_VAULT_KEY_FILE: ${MARVEEN_VAULT_KEY_FILE:-}
     volumes:
       - "${MARVEEN_RUNTIME_DIR:-./.runtime}/config:/config:ro"
       - "${MARVEEN_RUNTIME_DIR:-./.runtime}/data:/data"

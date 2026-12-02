@@ -46,7 +46,9 @@ async def resolve_public_address(host: str) -> str:
     return str(min(addresses, key=lambda address: (address.version, int(address))))
 
 
-async def rest_call(integration: RestIntegration, tool: ToolConfig, args: dict[str, Any]) -> dict:
+async def rest_call(
+    integration: RestIntegration, tool: ToolConfig, args: dict[str, Any], *, secret: str | None = None,
+) -> dict:
     def field(match: re.Match) -> str:
         value = args[match[1]]
         if type(value) not in (str, int) or not PATH_VALUE.fullmatch(str(value)):
@@ -60,8 +62,9 @@ async def rest_call(integration: RestIntegration, tool: ToolConfig, args: dict[s
     pdf = tool.response_format == "pdf"
     accept = "application/pdf, application/json" if pdf else "application/json"
     headers = {"Host": host, "Accept": accept, "Accept-Encoding": "identity"}
-    if integration.upstream_token_file:
+    if secret is None and integration.upstream_token_file:
         secret = read_secret(integration.upstream_token_file)
+    if secret is not None:
         if integration.authentication == "bearer":
             headers["Authorization"] = f"Bearer {secret}"
         else:
