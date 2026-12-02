@@ -24,6 +24,7 @@ from starlette.routing import Route
 from .adapters import MAX_OUTPUT_BYTES, read_secret, rest_call, stdio_call
 from .audit import AuditLog
 from .config import Principal, Settings, ToolConfig
+from .remote import remote_call
 
 PAGE_SIZE = 50
 MAX_BODY_BYTES = 1024 * 1024
@@ -46,6 +47,7 @@ class Coordinator:
             self.tokens[digest] = principal
         self.tools = {(tool.tenant, tool.name): tool for tool in settings.tools}
         self.rest = {(item.tenant, item.id): item for item in settings.rest}
+        self.remote = {(item.tenant, item.id): item for item in settings.remote}
         self.stdio = {(item.tenant, item.id): item for item in settings.stdio}
         self.semaphore = asyncio.Semaphore(settings.concurrent_calls)
         self.calls: dict[str, deque[float]] = defaultdict(deque)
@@ -104,6 +106,8 @@ class Coordinator:
                     output = {"status": "ok"}
                 elif tool.kind == "rest":
                     output = await rest_call(self.rest[tool.tenant, tool.integration], tool, args)
+                elif tool.kind == "remote":
+                    output = await remote_call(self.remote[tool.tenant, tool.integration], tool, args)
                 else:
                     output = await stdio_call(self.stdio[tool.tenant, tool.integration], tool, args)
             encoded = json.dumps(output, allow_nan=False, ensure_ascii=False)

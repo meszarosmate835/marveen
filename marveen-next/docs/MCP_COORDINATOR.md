@@ -9,4 +9,4 @@ Connect a client using Streamable HTTP at `/mcp` and its own bearer token. The S
 | `GET /admin/catalog` | Administrator, integration manager, auditor, reader |
 | `GET /admin/audit` | Administrator, auditor |
 
-The static registry defines enabled tools, principal scopes and reviewed upstream connection settings. Token or registry changes take effect after a coordinator restart. Resource and prompt forwarding, remote MCP upstreams, change notifications and live registry edits remain open.
+The static registry defines enabled tools, principal scopes and reviewed upstream connection settings. Token or registry changes take effect after a coordinator restart. Reviewed upstream aliases support stdio, remote Streamable HTTP and legacy SSE. Resource and prompt forwarding, automatic alias registration, change notifications and live registry edits remain open.

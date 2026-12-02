@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from mcp import ClientSession, StdioServerParameters
+from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 
 from .config import PLACEHOLDER, RestIntegration, StdioIntegration, ToolConfig
@@ -98,6 +98,10 @@ async def stdio_call(integration: StdioIntegration, tool: ToolConfig, args: dict
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 result = await session.call_tool(tool.upstream_tool, args)
+    return proxy_result(result)
+
+
+def proxy_result(result: types.CallToolResult) -> dict:
     if result.isError:
         raise AdapterError("upstream tool failed")
     if result.structuredContent is not None:

@@ -46,7 +46,7 @@ class ToolConfig(ConfigModel):
     risk: Literal["L0", "L1"]
     input_schema: dict[str, Any] = Field(default_factory=lambda: dict(OBJECT_SCHEMA))
     output_schema: dict[str, Any] = Field(default_factory=lambda: {"type": "object"})
-    kind: Literal["local", "rest", "stdio"]
+    kind: Literal["local", "rest", "stdio", "remote"]
     integration: Slug
     timeout: Annotated[float, Field(gt=0, le=30)] = 5
     path: str | None = None
@@ -78,8 +78,8 @@ class ToolConfig(ConfigModel):
                 raise ValueError("REST schema fields must map to path or query")
         elif self.path is not None or self.query:
             raise ValueError("only REST tools may set path and query")
-        if bool(self.upstream_tool) != (self.kind == "stdio"):
-            raise ValueError("stdio tools require an exact upstream tool name")
+        if bool(self.upstream_tool) != (self.kind in {"stdio", "remote"}):
+            raise ValueError("MCP proxy tools require an exact upstream tool name")
         return self
 
 
@@ -111,11 +111,23 @@ class StdioIntegration(ConfigModel):
         return self
 
 
+class RemoteIntegration(RestIntegration):
+    path: Annotated[str, Field(pattern=r"^/[A-Za-z0-9_/-]*$")]
+    transport: Literal["streamable-http", "sse"] = "streamable-http"
+
+    @model_validator(mode="after")
+    def check_path(self):
+        if "//" in self.path:
+            raise ValueError("remote MCP paths must be origin-relative")
+        return self
+
+
 class Settings(ConfigModel):
     principals: tuple[Principal, ...]
     tools: tuple[ToolConfig, ...]
     rest: tuple[RestIntegration, ...] = ()
     stdio: tuple[StdioIntegration, ...] = ()
+    remote: tuple[RemoteIntegration, ...] = ()
     audit_db: Path
     allowed_hosts: tuple[str, ...] = ("127.0.0.1:*", "localhost:*")
     calls_per_minute: Annotated[int, Field(ge=1, le=1000)] = 30
@@ -125,10 +137,11 @@ class Settings(ConfigModel):
     def check_references(self):
         integrations = {("rest", item.tenant, item.id) for item in self.rest}
         integrations.update(("stdio", item.tenant, item.id) for item in self.stdio)
+        integrations.update(("remote", item.tenant, item.id) for item in self.remote)
         for entries, keys in (
             (self.principals, {item.id for item in self.principals}),
             (self.tools, {(item.tenant, item.name) for item in self.tools}),
-            (self.rest + self.stdio, integrations),
+            (self.rest + self.stdio + self.remote, integrations),
         ):
             if len(entries) != len(keys):
                 raise ValueError("duplicate registry entry")

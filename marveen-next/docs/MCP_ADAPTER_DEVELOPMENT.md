@@ -28,3 +28,7 @@ The inspected Billingo MCP candidate at `5f3a56d382173824233614792ad32b19c56f18c
 - [Billingo MCP candidate](https://github.com/Szotasz/billingo-mcp)
 - [NAV MCP candidate](https://github.com/Szotasz/nav-online-invoice-mcp)
 - [Official NAV Online Invoice schemas and documentation](https://github.com/nav-gov-hu/Online-Invoice)
+
+## Remote upstream MCP
+
+Add a `remote` registry entry with an exact DNS hostname, initial path, tenant, integration ID and upstream credential file. The default `transport` is `streamable-http`. Set `sse` for a legacy upstream. For each reviewed read tool, add a `kind: remote` registry alias with the exact `upstream_tool` name and a reviewed input and output schema. Text-only results map to an object containing `text`. For SSE the upstream's message endpoint must stay on the same HTTPS origin.
