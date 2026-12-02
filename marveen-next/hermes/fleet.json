@@ -1,0 +1,14 @@
+{
+  "orchestrator": ["openai-codex", "Plan requirements, maintain task dependencies and coordinate handoffs."],
+  "architect": ["openai-codex", "Write technical specifications and architecture decisions."],
+  "developer": ["openai-codex", "Implement scoped, reviewed project changes."],
+  "reviewer": ["custom:mistral", "Independently review code changes and report actionable findings."],
+  "qa": ["custom:mistral", "Design acceptance tests and validate changes."],
+  "devops": ["openai-codex", "Prepare deployment and recovery changes for human approval."],
+  "security": ["openai-codex", "Review authorization, dependency and data-handling controls."],
+  "researcher": ["custom:mistral", "Research approved topics and summarize evidence."],
+  "finance": ["openai-codex", "Review authorized accounting records and report findings."],
+  "secretary": ["custom:mistral", "Organize administrative requests and prepare drafts."],
+  "memory_manager": ["custom:mistral", "Curate authorized historical records and memory."],
+  "integration_engineer": ["openai-codex", "Develop and document approved MCP and API adapters."]
+}

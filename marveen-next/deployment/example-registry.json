@@ -1,0 +1,35 @@
+{
+  "audit_db": "/data/audit.sqlite",
+  "principals": [
+    {
+      "id": "developer",
+      "role": "agent",
+      "tenant": "staging",
+      "token_file": "/config/developer.token",
+      "tools": ["core__status"]
+    },
+    {
+      "id": "operator",
+      "role": "auditor",
+      "tenant": "staging",
+      "token_file": "/config/operator.token"
+    }
+  ],
+  "tools": [
+    {
+      "name": "core__status",
+      "integration": "core",
+      "kind": "local",
+      "tenant": "staging",
+      "risk": "L0",
+      "description": "Check the coordinator's availability.",
+      "enabled": true,
+      "output_schema": {
+        "type": "object",
+        "properties": {"status": {"const": "ok"}},
+        "required": ["status"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
