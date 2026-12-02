@@ -94,4 +94,4 @@ td:last-child { font: .78rem ui-monospace, monospace; }
   border-radius: .45rem;
 }
 .integration-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
-#billingo-message:empty { display: none; }
+#billingo-message:empty, #drive-message:empty { display: none; }

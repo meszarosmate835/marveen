@@ -70,7 +70,7 @@ async function load(token) {
   element("tools").textContent = tools.filter((tool) => tool.enabled).length;
   renderCatalog();
   renderAudit(events);
-  await loadBillingo(token);
+  await Promise.all([loadIntegration("billingo", token), loadIntegration("drive", token)]);
   element("workspace").hidden = false;
   element("session").hidden = false;
   element("signin").hidden = true;
@@ -88,6 +88,9 @@ function disconnect() {
   element("billingo").hidden = true;
   element("billingo-key").value = "";
   element("billingo-message").textContent = "";
+  element("drive").hidden = true;
+  element("drive-key").value = "";
+  element("drive-message").textContent = "";
   element("workspace").hidden = true;
   element("session").hidden = true;
   element("signin").hidden = false;
@@ -170,33 +173,39 @@ async function initialize() {
   }
 }
 
-async function loadBillingo(token) {
-  const response = await request("/admin/integrations/billingo", token);
-  element("billingo").hidden = !response.ok;
+const integrations = { billingo: "billingo", drive: "google_drive" };
+
+function integrationPath(panel) {
+  return `/admin/integrations/${integrations[panel]}`;
+}
+
+async function loadIntegration(panel, token) {
+  const response = await request(integrationPath(panel), token);
+  element(panel).hidden = !response.ok;
   if (!response.ok) return;
   const config = await response.json();
-  element("billingo-state").textContent = config.configured
+  element(`${panel}-state`).textContent = config.configured
     ? `Configured for ${config.principal}`
-    : "No Billingo connection configured.";
-  const select = element("billingo-principal");
+    : "No connection configured.";
+  const select = element(`${panel}-principal`);
   select.replaceChildren();
   for (const agent of config.agents) select.add(new Option(agent, agent));
   if (config.principal) select.value = config.principal;
-  element("billingo-form").hidden = !config.can_edit;
-  element("billingo-protected").hidden = config.can_edit;
-  element("billingo-save").disabled = config.agents.length === 0;
-  element("billingo-remove").hidden = !config.configured;
+  element(`${panel}-form`).hidden = !config.can_edit;
+  element(`${panel}-protected`).hidden = config.can_edit;
+  element(`${panel}-save`).disabled = config.agents.length === 0;
+  element(`${panel}-remove`).hidden = !config.configured;
 }
 
-async function changeBillingo(method, payload) {
-  const message = element("billingo-message");
-  const button = element(method === "POST" ? "billingo-save" : "billingo-remove");
+async function changeIntegration(panel, method, payload) {
+  const message = element(`${panel}-message`);
+  const button = element(`${panel}-${method === "POST" ? "save" : "remove"}`);
   button.disabled = true;
   message.textContent = "";
   try {
     const headers = credential ? { Authorization: `Bearer ${credential}` } : {};
     if (payload) headers["Content-Type"] = "application/json";
-    const response = await fetch("/admin/integrations/billingo", {
+    const response = await fetch(integrationPath(panel), {
       method, headers, body: payload ? JSON.stringify(payload) : undefined, redirect: "error",
     });
     if (!response.ok) throw new Error((await response.json()).error);
@@ -216,10 +225,35 @@ element("billingo-form").addEventListener("submit", (event) => {
   const apiKey = element("billingo-key");
   const payload = { principal: element("billingo-principal").value, api_key: apiKey.value };
   apiKey.value = "";
-  void changeBillingo("POST", payload);
+  void changeIntegration("billingo", "POST", payload);
 });
 
-element("billingo-remove").addEventListener("click", () => void changeBillingo("DELETE"));
+element("drive-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const key = element("drive-key");
+  const file = key.files[0];
+  key.value = "";
+  if (!file || file.size > 12288) {
+    element("drive-message").textContent = "Select a service account JSON key up to 12 KB.";
+    return;
+  }
+  let credentials;
+  try {
+    credentials = await file.text();
+  } catch {
+    element("drive-message").textContent = "The key file could not be read.";
+    return;
+  }
+  await changeIntegration("drive", "POST", {
+    principal: element("drive-principal").value,
+    folder: element("drive-folder").value,
+    credentials,
+  });
+});
+
+for (const panel of Object.keys(integrations)) {
+  element(`${panel}-remove`).addEventListener("click", () => void changeIntegration(panel, "DELETE"));
+}
 
 element("password-login").addEventListener("submit", submitPassword);
 element("disconnect").addEventListener("click", () => void endSession());

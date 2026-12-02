@@ -72,6 +72,25 @@
         <p id="billingo-message" role="status" aria-live="polite"></p>
       </section>
 
+      <section id="drive" class="panel section" aria-labelledby="drive-heading" hidden>
+        <div class="section-header"><div><h2 id="drive-heading">Google Drive</h2>
+          <p id="drive-state"></p></div></div>
+        <p id="drive-protected" hidden>Open this dashboard through the SSH tunnel to change credentials.</p>
+        <form id="drive-form" class="integration-form" hidden>
+          <label for="drive-principal">Hermes identity</label>
+          <select id="drive-principal" required></select>
+          <label for="drive-folder">Shared folder ID</label>
+          <input id="drive-folder" maxlength="128" required autocomplete="off" spellcheck="false">
+          <label for="drive-key">Google service account JSON key</label>
+          <input id="drive-key" type="file" accept=".json,application/json" required>
+          <div class="integration-actions">
+            <button id="drive-save" type="submit">Save connection</button>
+            <button id="drive-remove" type="button" class="secondary" hidden>Remove connection</button>
+          </div>
+        </form>
+        <p id="drive-message" role="status" aria-live="polite"></p>
+      </section>
+
       <section id="audit" class="panel section" aria-labelledby="audit-heading" hidden>
         <div class="section-header">
           <div><h2 id="audit-heading">Audit log</h2><p>Latest 50 events in this tenant</p></div>

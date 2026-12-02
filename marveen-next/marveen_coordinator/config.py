@@ -46,7 +46,7 @@ class ToolConfig(ConfigModel):
     risk: Literal["L0", "L1"]
     input_schema: dict[str, Any] = Field(default_factory=lambda: dict(OBJECT_SCHEMA))
     output_schema: dict[str, Any] = Field(default_factory=lambda: {"type": "object"})
-    kind: Literal["local", "rest", "stdio", "remote"]
+    kind: Literal["local", "rest", "stdio", "remote", "google_drive"]
     integration: Slug
     timeout: Annotated[float, Field(gt=0, le=30)] = 5
     path: str | None = None

@@ -24,9 +24,10 @@ from starlette.routing import Route
 from .adapters import MAX_OUTPUT_BYTES, MAX_PDF_RESULT_BYTES, read_secret, rest_call, stdio_call
 from .audit import AuditLog
 from .billingo import registry_entries
-from .billingo_vault import BillingoVault
+from .billingo_vault import BillingoVault, EncryptedConnectionStore
 from .config import Principal, Settings, ToolConfig
 from .console_auth import ConsoleAuth, SESSION_COOKIE, SESSION_SECONDS
+from .google_drive import drive_call, google_drive_tools, prepare_connection
 from .remote import remote_call
 
 DATE_FORMATS = FormatChecker(formats=["date"])
@@ -49,7 +50,7 @@ TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 
 
 class Coordinator:
-    def __init__(self, settings: Settings, billingo_vault: BillingoVault | None = None):
+    def __init__(self, settings: Settings, vault_key_file: Path | None = None):
         self.settings = settings
         self.audit = AuditLog(settings.audit_db)
         self.tokens: dict[bytes, Principal] = {}
@@ -60,14 +61,22 @@ class Coordinator:
                 raise ValueError("caller credentials must be distinct high-entropy bearer tokens")
             self.tokens[digest] = principal
         self.tools = {(tool.tenant, tool.name): tool for tool in settings.tools}
-        self.billingo_vault = billingo_vault
-        self.billingo_catalog = {}
-        if billingo_vault:
+        self.connections: dict[str, EncryptedConnectionStore] = {}
+        self.dynamic_tools: dict[str, dict[str, dict[str, ToolConfig]]] = {}
+        self.billingo_integrations = {}
+        if vault_key_file:
+            database = settings.audit_db.with_name("integration-vault.sqlite")
+            self.connections = {
+                "billingo": BillingoVault(database, vault_key_file),
+                "google_drive": EncryptedConnectionStore(database, vault_key_file, "google_drive"),
+            }
             for tenant in {principal.tenant for principal in settings.principals}:
                 integration, proposals = registry_entries(tenant, None)
-                self.billingo_catalog[tenant] = (
-                    integration, {tool.name: tool.model_copy(update={"enabled": True}) for tool in proposals},
-                )
+                self.billingo_integrations[tenant] = integration
+                self.dynamic_tools[tenant] = {
+                    "billingo": {tool.name: tool.model_copy(update={"enabled": True}) for tool in proposals},
+                    "google_drive": google_drive_tools(tenant),
+                }
         self.rest = {(item.tenant, item.id): item for item in settings.rest}
         self.remote = {(item.tenant, item.id): item for item in settings.remote}
         self.stdio = {(item.tenant, item.id): item for item in settings.stdio}
@@ -88,18 +97,20 @@ class Coordinator:
                 match = principal
         return match
 
-    def vault_tools(self, tenant: str) -> dict[str, ToolConfig]:
-        if not self.billingo_vault or not self.billingo_vault.principal(tenant):
-            return {}
-        return self.billingo_catalog[tenant][1]
+    def vault_tools(self, tenant: str, *, identity: str | None = None) -> dict[str, ToolConfig]:
+        tools = {}
+        for integration, vault in self.connections.items():
+            assigned = vault.principal(tenant)
+            if assigned and (identity is None or assigned == identity):
+                tools.update(self.dynamic_tools[tenant][integration])
+        return tools
 
     def visible(self, principal: Principal) -> list[ToolConfig]:
-        tools = {
+        tools = self.vault_tools(principal.tenant, identity=principal.id)
+        tools.update({
             name: self.tools[principal.tenant, name] for name in principal.tools
             if (principal.tenant, name) in self.tools and self.tools[principal.tenant, name].enabled
-        }
-        if self.billingo_vault and self.billingo_vault.principal(principal.tenant) == principal.id:
-            tools.update(self.billingo_catalog[principal.tenant][1])
+        })
         return [tools[name] for name in sorted(tools)]
 
     def accept_call(self, principal: Principal) -> bool:
@@ -118,10 +129,11 @@ class Coordinator:
         tool = self.tools.get((principal.tenant, name))
         allowed = tool is not None and tool.enabled and name in principal.tools
         vault_tool = False
-        if tool is None and name.startswith("billingo__") and self.billingo_vault:
-            tool = self.billingo_catalog[principal.tenant][1].get(name)
+        prefix, _, _ = name.partition("__")
+        if tool is None and prefix in self.connections:
+            tool = self.dynamic_tools[principal.tenant][prefix].get(name)
             vault_tool = tool is not None
-            allowed = vault_tool and self.billingo_vault.principal(principal.tenant) == principal.id
+            allowed = vault_tool and self.connections[prefix].principal(principal.tenant) == principal.id
         integration = tool.integration if allowed else None
         audit_name = name if allowed else "[unavailable]"
         status = "denied"
@@ -140,11 +152,14 @@ class Coordinator:
                 if tool.kind == "local":
                     output = {"status": "ok"}
                 elif vault_tool:
-                    secret = self.billingo_vault.api_key(principal.tenant, principal.id)
+                    secret = self.connections[prefix].secret(principal.tenant, principal.id)
                     if secret is None:
                         status = "denied"
                         return call_error(PERMISSION_ERROR)
-                    output = await rest_call(self.billingo_catalog[principal.tenant][0], tool, args, secret=secret)
+                    if prefix == "billingo":
+                        output = await rest_call(self.billingo_integrations[principal.tenant], tool, args, secret=secret)
+                    else:
+                        output = await drive_call(tool, args, secret)
                 elif tool.kind == "rest":
                     output = await rest_call(self.rest[tool.tenant, tool.integration], tool, args)
                 elif tool.kind == "remote":
@@ -201,8 +216,7 @@ def create_app(
     configured_vault_key = os.environ.get("MARVEEN_VAULT_KEY_FILE")
     if vault_key_file is None and configured_vault_key:
         vault_key_file = Path(configured_vault_key)
-    vault = BillingoVault(settings.audit_db.with_name("integration-vault.sqlite"), vault_key_file) if vault_key_file else None
-    coordinator = Coordinator(settings, vault)
+    coordinator = Coordinator(settings, vault_key_file)
     server = Server("marveen-mcp-coordinator", version="0.1.0")
 
     @server.list_tools()
@@ -317,41 +331,54 @@ def create_app(
         response.delete_cookie(SESSION_COOKIE, path="/admin/", httponly=True, samesite="strict")
         return response
 
-    async def manage_billingo(request: Request) -> Response:
+    async def manage_integration(request: Request) -> Response:
         principal = dashboard_principal(request)
         if principal is None:
             return unauthorized()
         if principal.role != "administrator":
             return auth_result({"error": "Administrator access is required."}, 403)
+        integration = request.path_params["integration"]
+        vault = coordinator.connections.get(integration)
         if vault is None:
             return auth_result({"error": "The integration vault is disabled."}, 404)
         tenant = principal.tenant
         agents = sorted(item.id for item in settings.principals if item.tenant == tenant and item.role == "agent")
         can_edit = request.url.hostname in {"localhost", "127.0.0.1", "::1"} or request.url.scheme == "https"
         if request.method != "GET" and (not can_edit or not same_origin(request)):
-            return auth_result({"error": "Use the SSH tunnel to change Billingo credentials."}, 403)
+            return auth_result({"error": "Use the SSH tunnel to change integration credentials."}, 403)
         if request.method == "DELETE":
             vault.remove(tenant)
         if request.method == "POST":
             if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
                 return auth_result({"error": "Invalid connection format."}, 400)
-            if any(item.tenant == tenant and item.id == "billingo" for item in settings.rest):
-                return auth_result({"error": "This tenant already has a Billingo registry entry."}, 409)
+            if any(item.tenant == tenant and item.id == integration for item in settings.rest):
+                return auth_result({"error": "This tenant already has a registry entry for this integration."}, 409)
             body = bytearray()
             async for chunk in request.stream():
-                if len(body) + len(chunk) > 4096:
+                if len(body) + len(chunk) > 16384:
                     return auth_result({"error": "Connection request is too large."}, 413)
                 body.extend(chunk)
             try:
                 payload = json.loads(body)
                 if not isinstance(payload, dict) or payload.get("principal") not in agents:
                     return auth_result({"error": "Select an agent from this tenant."}, 400)
-                key = payload.get("api_key")
-                if not isinstance(key, str):
-                    return auth_result({"error": "Enter a Billingo API key."}, 400)
-                vault.save(tenant, payload["principal"], key.strip())
-            except (ValueError, UnicodeError):
-                return auth_result({"error": "Invalid Billingo API key or connection format."}, 400)
+                if integration == "billingo":
+                    key = payload.get("api_key")
+                    if not isinstance(key, str):
+                        raise ValueError("Enter a Billingo API key.")
+                    secret = key.strip()
+                else:
+                    credentials = payload.get("credentials")
+                    folder = payload.get("folder")
+                    if not isinstance(credentials, str) or not isinstance(folder, str):
+                        raise ValueError("Enter the service account JSON key and folder ID.")
+                    secret = prepare_connection(credentials, folder.strip())
+                vault.save(tenant, payload["principal"], secret)
+            except json.JSONDecodeError:
+                return auth_result({"error": "Invalid connection format."}, 400)
+            except (ValueError, UnicodeError) as error:
+                message = str(error) if type(error) is ValueError else "Invalid connection data."
+                return auth_result({"error": message}, 400)
         assigned = vault.principal(tenant)
         return auth_result({
             "configured": assigned is not None, "principal": assigned, "agents": agents, "can_edit": can_edit,
@@ -424,7 +451,7 @@ def create_app(
             Route("/admin/assets/console.js", console_script),
             Route("/admin/login", admin_login, methods=["GET", "POST"]),
             Route("/admin/logout", admin_logout, methods=["POST"]),
-            Route("/admin/integrations/billingo", manage_billingo, methods=["GET", "POST", "DELETE"]),
+            Route("/admin/integrations/{integration}", manage_integration, methods=["GET", "POST", "DELETE"]),
             Route("/admin/catalog", admin_catalog),
             Route("/admin/audit", admin_audit),
             Route("/mcp", McpEndpoint(), methods=["GET", "POST", "DELETE"]),
