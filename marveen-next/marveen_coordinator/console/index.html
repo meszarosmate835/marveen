@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Marveen MCP Coordinator</title>
+  <link rel="stylesheet" href="/admin/assets/console.css">
+  <script defer src="/admin/assets/console.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div><span class="brand">Marveen</span><span class="product">MCP Coordinator</span></div>
+    <div class="session" id="session" hidden>
+      <span id="tenant" class="tenant"></span>
+      <button id="refresh" type="button" class="secondary">Refresh</button>
+      <button id="disconnect" type="button" class="secondary">Disconnect</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="signin panel" id="signin" aria-labelledby="signin-heading">
+      <h1 id="signin-heading">Connect to the coordinator</h1>
+      <form id="password-login" hidden>
+        <label for="username">Username</label>
+        <input id="username" value="admin" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" maxlength="128" required>
+        <button id="password-connect" type="submit">Sign in</button>
+      </form>
+      <form id="login" hidden>
+        <label for="token">Management token</label>
+        <input id="token" type="password" maxlength="128" autocomplete="off" spellcheck="false" required>
+        <button id="connect" type="submit">Connect</button>
+      </form>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <section id="workspace" hidden aria-labelledby="overview-heading">
+      <h1 id="overview-heading">Coordinator overview</h1>
+      <div class="stats">
+        <div class="panel stat"><span>Registered integrations</span><strong id="integrations">0</strong></div>
+        <div class="panel stat"><span>Enabled tools</span><strong id="tools">0</strong></div>
+        <div class="panel stat"><span>Recent execution errors</span><strong id="errors">—</strong></div>
+      </div>
+
+      <section class="panel section" aria-labelledby="catalog-heading">
+        <div class="section-header">
+          <h2 id="catalog-heading">Tool catalog</h2>
+          <div class="filter">
+            <label for="search">Filter tools</label>
+            <input id="search" type="search" placeholder="Tool or integration">
+          </div>
+        </div>
+        <p id="catalog-empty" hidden>No tools match this filter.</p>
+        <div id="catalog" class="catalog"></div>
+      </section>
+
+      <section id="audit" class="panel section" aria-labelledby="audit-heading" hidden>
+        <div class="section-header">
+          <div><h2 id="audit-heading">Audit log</h2><p>Latest 50 events in this tenant</p></div>
+        </div>
+        <p id="audit-empty" hidden>No executions have been recorded.</p>
+        <div id="audit-table" class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Time</th><th scope="col">Tool</th><th scope="col">Caller</th>
+              <th scope="col">Status</th><th scope="col">Duration</th><th scope="col">Correlation</th></tr></thead>
+            <tbody id="events"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <template id="tool-template">
+    <details class="tool">
+      <summary><span class="tool-name"></span><span class="tool-meta"></span></summary>
+      <p class="tool-description"></p>
+      <div class="schemas">
+        <div><h3>Input schema</h3><pre class="input-schema"></pre></div>
+        <div><h3>Output schema</h3><pre class="output-schema"></pre></div>
+      </div>
+    </details>
+  </template>
+</body>
+</html>

@@ -1,0 +1,49 @@
+name: Marveen Next
+
+on:
+  pull_request:
+    paths:
+      - 'marveen-next/**'
+      - '.github/workflows/marveen-next.yml'
+  push:
+    branches: [feature/hermes-platform]
+    paths:
+      - 'marveen-next/**'
+      - '.github/workflows/marveen-next.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  coordinator:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: marveen-next
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-test.txt
+      - run: python -m pytest -q
+      - name: Build and verify the staging image
+        run: |
+          export MARVEEN_UID=$(id -u) MARVEEN_GID=$(id -g)
+          python deployment/init-staging.py .runtime --container
+          chmod -R go-rwx marveen_coordinator
+          docker compose up --build --wait --wait-timeout 60
+          docker compose exec -T mcp-coordinator python - < deployment/smoke-coordinator.py
+      - name: Verify the management console in Chromium
+        run: |
+          python -m pip install -r requirements-browser.txt
+          python -m playwright install --with-deps --only-shell chromium
+          python deployment/smoke-console.py
+      - name: Capture staging service logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop staging services
+        if: always()
+        run: docker compose down
