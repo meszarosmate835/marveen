@@ -13,3 +13,14 @@ For the generated development profile, place its scoped coordinator bearer token
 
 - [Hermes provider configuration and Codex authentication](https://hermes-agent.nousresearch.com/docs/integrations/providers)
 - [Hermes profiles](https://hermes-agent.nousresearch.com/docs/user-guide/profiles)
+
+List the models available to the Mistral key and select a tool-capable chat model:
+
+```sh
+python3 hermes/mistral_models.py --key-file /path/to/private/mistral.token \
+  --require completion_chat --require function_calling
+```
+
+The catalog request uses the official Mistral API and lists capabilities for the authenticated account. OCR, embedding, vision and transcription have separate capability flags. A compatible catalog entry still requires an authorized inference test.
+
+- [Mistral model discovery API](https://docs.mistral.ai/api/endpoint/models)
