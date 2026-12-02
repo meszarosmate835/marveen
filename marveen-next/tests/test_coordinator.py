@@ -67,6 +67,10 @@ def test_http_roles_and_limits(registry):
         app = create_app(Settings.model_validate(registry))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
             assert (await client.get("/healthz")).json() == {"status": "ok"}
+            console = await client.get("/admin/")
+            assert console.status_code == 200 and "Coordinator overview" in console.text
+            assert "frame-ancestors 'none'" in console.headers["Content-Security-Policy"]
+            assert (await client.get("/admin/assets/index.html")).status_code == 404
             assert (await client.post("/mcp")).status_code == 401
             assert (await client.post("/mcp", headers=headers("z" * 43))).status_code == 401
             assert (await client.post("/mcp", headers=headers(AGENT_TOKEN), content=b"x" * (1024**2 + 1))).status_code == 413
@@ -74,6 +78,8 @@ def test_http_roles_and_limits(registry):
             assert (await client.get("/admin/audit", headers=headers(AGENT_TOKEN))).status_code == 403
             response = await client.get("/admin/catalog", headers=headers(AUDITOR_TOKEN))
             assert response.status_code == 200
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.json()["integrations"] == ["core", "example", "local"]
             assert {tool["name"] for tool in response.json()["tools"]} == {
                 "core__status", "example__read", "example__disabled", "local__echo",
             }

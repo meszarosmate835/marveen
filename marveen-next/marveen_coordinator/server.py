@@ -18,7 +18,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import McpError
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from .adapters import MAX_OUTPUT_BYTES, read_secret, rest_call, stdio_call
@@ -30,6 +30,16 @@ PAGE_SIZE = 50
 MAX_BODY_BYTES = 1024 * 1024
 MANAGEMENT_ROLES = {"administrator", "integration_manager", "auditor", "reader"}
 AUDIT_ROLES = {"administrator", "auditor"}
+CONSOLE = Path(__file__).with_name("console")
+CONSOLE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
 PERMISSION_ERROR = "Tool unavailable"
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 
@@ -140,7 +150,7 @@ def call_error(message: str) -> types.CallToolResult:
 
 
 def unauthorized() -> Response:
-    return JSONResponse({"error": "authentication required"}, 401, headers={"WWW-Authenticate": "Bearer"})
+    return JSONResponse({"error": "authentication required"}, 401, headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
 
 
 def create_app(settings: Settings | None = None) -> Starlette:
@@ -197,26 +207,42 @@ def create_app(settings: Settings | None = None) -> Starlette:
     async def health(request: Request) -> Response:
         return JSONResponse({"status": "ok"})
 
+    async def admin_console(request: Request) -> Response:
+        return FileResponse(CONSOLE / "index.html", headers=CONSOLE_HEADERS)
+
+    async def console_style(request: Request) -> Response:
+        return FileResponse(CONSOLE / "console.css", media_type="text/css", headers=CONSOLE_HEADERS)
+
+    async def console_script(request: Request) -> Response:
+        return FileResponse(CONSOLE / "console.js", media_type="text/javascript", headers=CONSOLE_HEADERS)
+
     async def admin_catalog(request: Request) -> Response:
         principal = coordinator.authenticate(request)
         if principal is None:
             return unauthorized()
         if principal.role not in MANAGEMENT_ROLES:
-            return JSONResponse({"error": "permission denied"}, 403)
+            return JSONResponse({"error": "permission denied"}, 403, headers={"Cache-Control": "no-store"})
         tools = [
             tool.model_dump(exclude={"path", "query", "upstream_tool"})
             for tool in coordinator.tools.values() if tool.tenant == principal.tenant
         ]
-        return JSONResponse({"tenant": principal.tenant, "tools": tools})
+        integration_names = {tool["integration"] for tool in tools}
+        integration_names.update(
+            item.id for item in settings.rest + settings.stdio + settings.remote if item.tenant == principal.tenant
+        )
+        return JSONResponse(
+            {"tenant": principal.tenant, "integrations": sorted(integration_names), "tools": tools},
+            headers={"Cache-Control": "no-store"},
+        )
 
     async def admin_audit(request: Request) -> Response:
         principal = coordinator.authenticate(request)
         if principal is None:
             return unauthorized()
         if principal.role not in AUDIT_ROLES:
-            return JSONResponse({"error": "permission denied"}, 403)
+            return JSONResponse({"error": "permission denied"}, 403, headers={"Cache-Control": "no-store"})
         rows = await asyncio.to_thread(coordinator.audit.recent, principal.tenant)
-        return JSONResponse({"events": rows})
+        return JSONResponse({"events": rows}, headers={"Cache-Control": "no-store"})
 
     async def mcp_endpoint(scope, receive, send):
         request = Request(scope, receive)
@@ -251,6 +277,9 @@ def create_app(settings: Settings | None = None) -> Starlette:
     return Starlette(
         routes=[
             Route("/healthz", health),
+            Route("/admin/", admin_console),
+            Route("/admin/assets/console.css", console_style),
+            Route("/admin/assets/console.js", console_script),
             Route("/admin/catalog", admin_catalog),
             Route("/admin/audit", admin_audit),
             Route("/mcp", McpEndpoint(), methods=["GET", "POST", "DELETE"]),
