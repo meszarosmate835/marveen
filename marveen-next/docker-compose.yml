@@ -6,6 +6,7 @@ services:
       - "127.0.0.1:${MARVEEN_MCP_PORT:-8765}:8000"
     environment:
       MARVEEN_COORDINATOR_CONFIG: /config/registry.json
+      MARVEEN_ADMIN_TENANT: ${MARVEEN_ADMIN_TENANT:-}
     volumes:
       - "${MARVEEN_RUNTIME_DIR:-./.runtime}/config:/config:ro"
       - "${MARVEEN_RUNTIME_DIR:-./.runtime}/data:/data"

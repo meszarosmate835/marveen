@@ -20,7 +20,14 @@
   <main>
     <section class="signin panel" id="signin" aria-labelledby="signin-heading">
       <h1 id="signin-heading">Connect to the coordinator</h1>
-      <form id="login">
+      <form id="password-login" hidden>
+        <label for="username">Username</label>
+        <input id="username" value="admin" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" maxlength="128" required>
+        <button id="password-connect" type="submit">Sign in</button>
+      </form>
+      <form id="login" hidden>
         <label for="token">Management token</label>
         <input id="token" type="password" maxlength="128" autocomplete="off" spellcheck="false" required>
         <button id="connect" type="submit">Connect</button>
