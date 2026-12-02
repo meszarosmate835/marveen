@@ -1,4 +1,5 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
+import { readOwnedCodexRollout, codexDisplayEvents } from './codex-display-transcript.js'
 import { join } from 'node:path'
 import { PROJECT_ROOT } from '../config.js'
 import { SECRET_PATTERNS } from '../security/secret-gate.js'
@@ -212,6 +213,8 @@ function eventsFromLine(line: string): TranscriptEvent[] {
 export interface ReadTranscriptOptions {
   workingDir: string
   configDir?: string
+  /** Explicit configured home only; null means Codex without a usable home. */
+  codexHome?: string | null
   tailBytes?: number
   /** ISO string; events at or before it are dropped. */
   since?: string
@@ -220,8 +223,9 @@ export interface ReadTranscriptOptions {
 
 export function readAgentTranscript(agentName: string, opts: ReadTranscriptOptions): TranscriptResult {
   const tailBytes = Math.min(MAX_TAIL_BYTES, Math.max(1_000, opts.tailBytes ?? DEFAULT_TAIL_BYTES))
-  const dir = projectsDirFor(opts.workingDir, opts.configDir)
-  const file = newestSessionFile(dir)
+  const codex = opts.codexHome !== undefined
+  const rollout = codex && opts.codexHome ? readOwnedCodexRollout(opts.codexHome, opts.workingDir, tailBytes) : null
+  const file = codex ? rollout : newestSessionFile(projectsDirFor(opts.workingDir, opts.configDir))
   const empty: TranscriptResult = {
     agent: agentName,
     session: null,
@@ -230,16 +234,17 @@ export function readAgentTranscript(agentName: string, opts: ReadTranscriptOptio
   }
   if (!file) return empty
 
-  const raw = readTail(file.path, tailBytes)
+  const raw = rollout ? rollout.tail : readTail(file.path, tailBytes)
   const lines = raw.split('\n')
-  // The window starts mid-line unless we happened to land on a boundary.
-  if (lines.length > 1) lines.shift()
+  // The Codex reader already removed any partial first line.
+  if (!rollout && lines.length > 1) lines.shift()
 
   let events: TranscriptEvent[] = []
   for (const line of lines) {
     const t = line.trim()
     if (t === '') continue
-    events.push(...eventsFromLine(t))
+    if (codex) events.push(...codexDisplayEvents(t).map(event => ({ ...event, szoveg: maskSecrets(event.szoveg), nev: event.nev === null ? null : maskSecrets(event.nev) })))
+    else events.push(...eventsFromLine(t))
   }
   if (opts.since) {
     const cutoff = Date.parse(opts.since)

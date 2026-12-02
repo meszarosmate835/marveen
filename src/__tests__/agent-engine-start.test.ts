@@ -115,6 +115,14 @@ describe('Codex agent start behaviour', () => {
     }
   })
 
+  it.each(['{', 'null', '[]', ''])('refuses corrupt configuration without invoking any inference launcher: %s', async raw => {
+    writeFileSync(join(dir, 'agent-config.json'), raw)
+    expect(await startAgentProcess(name)).toEqual({ ok: false, error: 'Invalid agent engine configuration; refusing to launch' })
+    expect(launcherCalls()).toHaveLength(0)
+    expect(sessionCalls()).toHaveLength(0)
+    expect(harness.calls.some(call => /claude/i.test(call.file) || call.args.some(arg => arg === 'claude'))).toBe(false)
+  })
+
   it('passes the agent overrides file as a third launcher argument for codexIdentity=overrides', async () => {
     writeFileSync(join(dir, 'agent-config.json'), JSON.stringify({
       engine: 'codex', codexConfigDir, codexIdentity: 'overrides', codexSandbox: 'full-access',
@@ -160,7 +168,7 @@ describe('Codex agent start behaviour', () => {
     writeFileSync(join(channelDir, '.env'), 'TELEGRAM_BOT_TOKEN=fixture-token\n')
     // Config validation also rejects bindings. Bypass that redundant check so
     // this test pins the start-time channel guard and the real channel lookup.
-    vi.spyOn(agentConfig, 'validateAgentEngineConfig').mockReturnValueOnce({ engine: 'codex', codexConfigDir, codexIdentity: 'seat', codexSandbox: 'full-access' })
+    vi.spyOn(agentConfig, 'readAgentEngineConfigForLaunch').mockReturnValueOnce({ engine: 'codex', codexConfigDir, codexIdentity: 'seat', codexSandbox: 'full-access' })
     expect(await startAgentProcess(name)).toEqual({ ok: false, error: 'Codex agents cannot own channel bindings' })
     expect(launcherCalls()).toHaveLength(0)
     expect(sessionCalls()).toHaveLength(0)
