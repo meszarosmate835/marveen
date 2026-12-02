@@ -24,6 +24,7 @@ from starlette.routing import Route
 from .adapters import MAX_OUTPUT_BYTES, read_secret, rest_call, stdio_call
 from .audit import AuditLog
 from .config import Principal, Settings, ToolConfig
+from .console_auth import ConsoleAuth, SESSION_COOKIE, SESSION_SECONDS
 from .remote import remote_call
 
 PAGE_SIZE = 50
@@ -153,10 +154,16 @@ def unauthorized() -> Response:
     return JSONResponse({"error": "authentication required"}, 401, headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
 
 
-def create_app(settings: Settings | None = None) -> Starlette:
+def create_app(settings: Settings | None = None, *, admin_tenant: str | None = None) -> Starlette:
     if settings is None:
         config_path = Path(os.environ["MARVEEN_COORDINATOR_CONFIG"])
         settings = Settings.model_validate_json(config_path.read_bytes())
+    admin_tenant = admin_tenant or os.environ.get("MARVEEN_ADMIN_TENANT")
+    if admin_tenant and admin_tenant not in {principal.tenant for principal in settings.principals}:
+        raise ValueError("the console administrator tenant must exist in the coordinator registry")
+    auth = ConsoleAuth(settings.audit_db.with_name("console-auth.sqlite"), admin_tenant) if admin_tenant else None
+    attempts: deque[float] = deque()
+    password_lock = asyncio.Lock()
     coordinator = Coordinator(settings)
     server = Server("marveen-mcp-coordinator", version="0.1.0")
 
@@ -216,8 +223,64 @@ def create_app(settings: Settings | None = None) -> Starlette:
     async def console_script(request: Request) -> Response:
         return FileResponse(CONSOLE / "console.js", media_type="text/javascript", headers=CONSOLE_HEADERS)
 
+    def dashboard_principal(request: Request):
+        if request.headers.get("authorization"):
+            return coordinator.authenticate(request)
+        return auth.authenticate(request.cookies.get(SESSION_COOKIE, "")) if auth else None
+
+    def auth_result(payload: dict, status: int = 200) -> JSONResponse:
+        return JSONResponse(payload, status, headers={"Cache-Control": "no-store"})
+
+    def same_origin(request: Request) -> bool:
+        origin = request.headers.get("origin")
+        return origin == f"{request.url.scheme}://{request.headers.get('host')}" and bool(origin)
+
+    async def admin_login(request: Request) -> Response:
+        if request.method == "GET":
+            return auth_result({"password_login": auth is not None})
+        if auth is None:
+            return auth_result({"error": "Password login is disabled."}, 404)
+        if not same_origin(request) or request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
+            return auth_result({"error": "Invalid login origin or format."}, 403)
+        if auth.credential() is None:
+            return auth_result({"error": "Set the initial admin password on the coordinator host."}, 409)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 4096:
+                return auth_result({"error": "Login request is too large."}, 413)
+            body.extend(chunk)
+        try:
+            payload = json.loads(body)
+        except (ValueError, UnicodeError):
+            return auth_result({"error": "Invalid login request."}, 400)
+        if not isinstance(payload, dict) or not all(isinstance(payload.get(key), str) for key in ("username", "password")):
+            return auth_result({"error": "Invalid login request."}, 400)
+        now = time.monotonic()
+        while attempts and now - attempts[0] >= 60:
+            attempts.popleft()
+        if len(attempts) >= 12 or password_lock.locked():
+            return auth_result({"error": "Too many attempts. Try again shortly."}, 429)
+        attempts.append(now)
+        async with password_lock:
+            token = await asyncio.to_thread(auth.login, payload["username"], payload["password"])
+        if not token:
+            return auth_result({"error": "Invalid username or password."}, 401)
+        response = auth_result({"status": "ok"})
+        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_SECONDS, path="/admin/",
+                            secure=request.url.scheme == "https", httponly=True, samesite="strict")
+        return response
+
+    async def admin_logout(request: Request) -> Response:
+        if not same_origin(request):
+            return auth_result({"error": "Invalid logout origin."}, 403)
+        if auth:
+            auth.logout(request.cookies.get(SESSION_COOKIE, ""))
+        response = auth_result({"status": "ok"})
+        response.delete_cookie(SESSION_COOKIE, path="/admin/", httponly=True, samesite="strict")
+        return response
+
     async def admin_catalog(request: Request) -> Response:
-        principal = coordinator.authenticate(request)
+        principal = dashboard_principal(request)
         if principal is None:
             return unauthorized()
         if principal.role not in MANAGEMENT_ROLES:
@@ -236,7 +299,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         )
 
     async def admin_audit(request: Request) -> Response:
-        principal = coordinator.authenticate(request)
+        principal = dashboard_principal(request)
         if principal is None:
             return unauthorized()
         if principal.role not in AUDIT_ROLES:
@@ -280,6 +343,8 @@ def create_app(settings: Settings | None = None) -> Starlette:
             Route("/admin/", admin_console),
             Route("/admin/assets/console.css", console_style),
             Route("/admin/assets/console.js", console_script),
+            Route("/admin/login", admin_login, methods=["GET", "POST"]),
+            Route("/admin/logout", admin_logout, methods=["POST"]),
             Route("/admin/catalog", admin_catalog),
             Route("/admin/audit", admin_audit),
             Route("/mcp", McpEndpoint(), methods=["GET", "POST", "DELETE"]),

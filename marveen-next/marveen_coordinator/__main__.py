@@ -1,8 +1,12 @@
 import argparse
+from getpass import getpass
 import json
+import os
 from pathlib import Path
 
 from .billingo import registry_entries
+from .config import Settings
+from .console_auth import ConsoleAuth
 from .openapi import propose
 
 
@@ -17,7 +21,22 @@ def main():
     billingo = commands.add_parser("propose-billingo", help="print disabled Billingo read registry entries")
     billingo.add_argument("--tenant", required=True)
     billingo.add_argument("--secret-file", type=Path, required=True)
+    commands.add_parser("configure-admin", help="set or change the coordinator administrator password")
     args = parser.parse_args()
+    if args.command == "configure-admin":
+        try:
+            settings = Settings.model_validate_json(Path(os.environ["MARVEEN_COORDINATOR_CONFIG"]).read_bytes())
+            tenant = os.environ["MARVEEN_ADMIN_TENANT"]
+            auth = ConsoleAuth(settings.audit_db.with_name("console-auth.sqlite"), tenant)
+            current = getpass("Current password for admin: ")
+            new = getpass("New password: ")
+            if getpass("Confirm new password: ") != new:
+                raise ValueError("passwords do not match")
+            auth.change_password(current, new)
+        except (KeyError, OSError, ValueError) as error:
+            parser.error(str(error))
+        print("Password saved for admin.")
+        return
     if args.command == "propose-billingo":
         try:
             if not args.secret_file.is_absolute():

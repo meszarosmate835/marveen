@@ -3,6 +3,7 @@
 const element = (id) => document.getElementById(id);
 const errorStatuses = new Set(["timeout", "error", "interrupted", "too_large", "invalid_output"]);
 let credential = "";
+let passwordLogin = false;
 let tools = [];
 
 function status(message, kind = "error") {
@@ -12,7 +13,7 @@ function status(message, kind = "error") {
 
 async function request(path, token) {
   return fetch(path, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
     cache: "no-store",
     redirect: "error",
   });
@@ -79,6 +80,7 @@ function disconnect() {
   tools = [];
   element("search").value = "";
   element("token").value = "";
+  element("password").value = "";
   element("tenant").textContent = "";
   element("catalog").replaceChildren();
   element("events").replaceChildren();
@@ -111,5 +113,60 @@ element("login").addEventListener("submit", (event) => {
   void connect(token, element("connect"), "");
 });
 element("refresh").addEventListener("click", () => void connect(credential, element("refresh"), "Coordinator data refreshed."));
-element("disconnect").addEventListener("click", disconnect);
+async function submitPassword(event) {
+  event.preventDefault();
+  const button = element("password-connect");
+  const password = element("password").value;
+  element("password").value = "";
+  button.disabled = true;
+  try {
+    const response = await fetch("/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: element("username").value, password }),
+      redirect: "error",
+    });
+    if (!response.ok) throw new Error((await response.json()).error);
+    await load("");
+    status("");
+  } catch (error) {
+    status(error instanceof TypeError ? "The coordinator is unavailable." : error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function endSession() {
+  if (passwordLogin) {
+    try {
+      const response = await fetch("/admin/logout", { method: "POST", redirect: "error" });
+      if (!response.ok) throw new Error("Could not sign out.");
+    } catch {
+      status("Could not sign out.");
+      return;
+    }
+  }
+  disconnect();
+}
+
+async function initialize() {
+  try {
+    const response = await fetch("/admin/login", { cache: "no-store" });
+    if (!response.ok) throw new Error("Sign-in settings are unavailable.");
+    passwordLogin = (await response.json()).password_login;
+    element("login").hidden = passwordLogin;
+    element("password-login").hidden = !passwordLogin;
+    if (passwordLogin) {
+      // A returning browser may already have an active session.
+      const probe = await request("/admin/catalog", "");
+      if (probe.ok) await load("");
+    }
+  } catch {
+    status("Sign-in settings are unavailable.");
+  }
+}
+
+element("password-login").addEventListener("submit", submitPassword);
+element("disconnect").addEventListener("click", () => void endSession());
+void initialize();
 element("search").addEventListener("input", renderCatalog);

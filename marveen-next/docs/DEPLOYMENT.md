@@ -15,3 +15,15 @@ docker compose -f docker-compose.yml -f docker-compose.lan.yml up --build -d
 ```
 
 Open `/admin/` on the configured LAN address and port. The LAN listener serves the console and its read-only management API over HTTP. The coordinator's MCP port stays published on loopback.
+
+## Administrator sign-in
+
+Set `MARVEEN_ADMIN_TENANT` to an existing tenant ID in the Compose environment. The console displays username and password sign-in in this mode. Configure the initial `admin` password from the server with an interactive terminal:
+
+```sh
+docker compose exec mcp-coordinator python -m marveen_coordinator configure-admin
+```
+
+The initial current password is `admin`. Enter a new password of at least 12 characters and confirm it. The default password can be used only for this first local setup. After setup, sign in at `/admin/` as `admin` using the new password. Run the same command with the current password to change it later. A password change invalidates all existing browser sessions.
+
+The account and sessions persist in `console-auth.sqlite` in the coordinator data directory. Existing programmatic bearer tokens continue to be scoped by the registry. The staging LAN listener uses HTTP. An SSH tunnel to the coordinator loopback port provides encrypted access from an operator machine.
