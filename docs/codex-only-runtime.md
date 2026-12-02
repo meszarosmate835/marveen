@@ -37,3 +37,6 @@ Opt-in MARVEEN_RUNTIME=codex-only; unset preserves current behavior. Reject unkn
 
 ## Test plan
 Add unit tests for runtime policy and config, fake Codex executable integration tests for lifecycle and crash recovery, gateway fixtures for duplicate/unauthorized messages, relay negative tests, and clean Docker smoke tests. Run npm run typecheck, targeted Vitest tests, full npm test and Docker smoke on the repository's pinned Node version. A real authenticated Codex smoke run is separate from mocked CI. Do not merge as a completed feature until acceptance gates pass.
+
+## Implementation progress (draft)
+The first implementation slice adds the shared runtime engine policy, strict launch-time config parsing (no silent Claude launch on malformed JSON), and allowlisted Codex transcript display with workspace ownership checks, bounded reads and existing redaction. The standalone runtime flag is still reserved, not wired to application startup. Main agent, internal workers, channels, installer and security parity remain blockers. Unit tests are included but not executed in this environment.

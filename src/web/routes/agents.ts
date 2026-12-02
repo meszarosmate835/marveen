@@ -1,6 +1,6 @@
 import { readPlanTokenStatus, type PlanTokenLaunchStatus } from '../plan-token-launch.js'
 import { validateAgentEngine, preflightCodexHome, syncCodexInstructions, omitDefaultCodexIdentity, type AgentEngine } from '../agent-engine.js'
-import { readAgentEngineConfigSafe, validateAgentEngineConfig } from '../agent-config.js'
+import { readAgentEngineConfigSafe, readAgentEngineConfigForLaunch, validateAgentEngineConfig } from '../agent-config.js'
 import { isSingleLineEnvValue } from '../../env.js'
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync, copyFileSync } from 'node:fs'
 import { join, extname, dirname } from 'node:path'
@@ -1863,9 +1863,13 @@ export async function tryHandleAgents(ctx: RouteContext, webDir: string): Promis
     // diverge it read an old session's log as if it were the live one.
     const bytesRaw = Number(url.searchParams.get('bytes'))
     const sinceRaw = url.searchParams.get('since')
+    let transcriptEngine
+    try { transcriptEngine = readAgentEngineConfigForLaunch(name) }
+    catch { json(res, { error: 'Invalid agent engine configuration' }, 409); return true }
     json(res, readAgentTranscript(name, {
       workingDir: resolveTranscriptLocation(name).workingDir,
-      configDir: configDirFor(name),
+      configDir: transcriptEngine.engine === 'claude' ? configDirFor(name) : undefined,
+      codexHome: transcriptEngine.engine === 'codex' ? transcriptEngine.codexConfigDir : undefined,
       tailBytes: Number.isFinite(bytesRaw) && bytesRaw > 0 ? bytesRaw : undefined,
       since: sinceRaw ?? undefined,
     }))

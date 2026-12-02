@@ -1,4 +1,5 @@
 import { CHANNEL_TOKEN_UNSET, codexRelayDir } from './agent-engine.js'
+import { readAgentEngineConfigForLaunch } from './agent-config.js'
 import { existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, lstatSync, symlinkSync, rmSync, realpathSync, renameSync, statSync, chmodSync, mkdtempSync, unlinkSync, readlinkSync, openSync, fstatSync, readSync, closeSync, fchmodSync, constants, constants as fsConstants } from 'node:fs'
 import { encodeClaudeProjectDir, projectDirHasSession } from '../claude-project-dir.js'
 import { join, dirname, resolve } from 'node:path'
@@ -2922,9 +2923,8 @@ export async function startAgentProcess(name: string, opts: StartOpts = {}): Pro
 
   // Dispatch before Claude authentication, plans, rotation or model resolution.
   try {
-    const engineConfig = readAgentEngineConfig(name)
+    const engineConfig = readAgentEngineConfigForLaunch(name)
     if (engineConfig.engine === 'codex') {
-      validateAgentEngineConfig(name, readJsonObjectForWrite(join(dir, 'agent-config.json')))
       if (name === MAIN_AGENT_ID || agentHasChannel(name) || readAgentExtraChannels(name).length) {
         return { ok: false, error: 'Codex agents cannot own channel bindings' }
       }

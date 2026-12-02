@@ -1,3 +1,4 @@
+import { parseAgentEngineConfigForLaunch } from './runtime-engine-policy.js'
 import { validateAgentEngine, resolveAgentEngine, resolveCodexConfigDir, resolveCodexIdentity, resolveCodexSandbox, type AgentEngineConfig, type CodexSandboxProfile } from './agent-engine.js'
 import { readFileSync, existsSync, readdirSync, statSync, lstatSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
@@ -1179,6 +1180,21 @@ export function validateAgentEngineConfig(name: string, config: Record<string, u
     return validated
   }
   return resolved
+}
+
+/** Launch-time reader: only a missing config may use legacy defaults.
+ * A corrupt config must never turn a previously configured Codex agent into Claude.
+ */
+export function readAgentEngineConfigForLaunch(name: string): AgentEngineConfig {
+  const path = join(agentConfigRoot(name), 'agent-config.json')
+  let raw: string
+  try {
+    raw = readFileSync(path, 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return validateAgentEngineConfig(name, {})
+    throw new Error('Agent engine configuration is unreadable; refusing to launch')
+  }
+  return validateAgentEngineConfig(name, parseAgentEngineConfigForLaunch(raw))
 }
 
 export function readAgentEngineConfig(name: string): AgentEngineConfig {

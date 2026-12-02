@@ -1,3 +1,4 @@
+import { resolveRuntimeEngine } from './runtime-engine-policy.js'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
@@ -38,9 +39,7 @@ export type CodexSandboxProfile = 'full-access' | 'relay'
 export interface AgentEngineConfig { engine: AgentEngine; codexConfigDir: string | null; codexIdentity: CodexIdentity; codexSandbox: CodexSandboxProfile }
 
 export function resolveAgentEngine(value: unknown): AgentEngine {
-  if (value === undefined || value === '' || value === 'claude') return 'claude'
-  if (value === 'codex') return 'codex'
-  throw new Error('engine must be claude or codex')
+  return resolveRuntimeEngine('mixed', value)
 }
 
 // Resolve the per-agent codexIdentity field. Same shape as resolveAgentEngine:
